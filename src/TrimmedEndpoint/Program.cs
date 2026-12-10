@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using NServiceBus.CustomChecks;
 using NServiceBus.Features;
 using NServiceBus.Installation;
 using NServiceBus.MessageMutator;
@@ -44,6 +46,10 @@ configuration.AddHandler<MyHandler>();
 configuration.RegisterMessageMutator(new ReplacesIncomingMessageInstance());
 configuration.RegisterMessageMutator(new ReplacesOutgoingMessage());
 configuration.AddSaga<OrderSaga>();
+// Manual registration is the trimming-safe path; the check is activated through DI with a registered dependency.
+configuration.RegisterComponents(services => services.AddSingleton<SampleCheckDependency>());
+configuration.ReportCustomChecksTo("Particular.ServiceControl");
+configuration.AddCustomCheck<SampleCustomCheck>();
 
 var endpoint = await Endpoint.Start(configuration);
 IMessageSession session = endpoint;
@@ -59,6 +65,9 @@ await WaitFor(() => OrderSaga.Started && OrderSaga.TimedOut);
 // Saga handle path (correlated via OrderId).
 await session.SendLocal<HandleOrderCommand>(new HandleOrderCommand { OrderId = "order-1" });
 await WaitFor(() => OrderSaga.Handled);
+
+// Custom check activation path.
+await WaitFor(() => SampleCustomCheck.Invoked);
 
 // Outgoing-only AddMessageType path: routing to a non-existent queue exercises metadata + serialization only.
 await session.Send<OutgoingCommand>("NonExistentQueue", new OutgoingCommand { SomeValue = "outgoing" });
@@ -129,6 +138,12 @@ if (!ReplacesIncomingMessageInstance.Replaced || !MyHandler.ReceivedReplacedInst
 {
     Console.Error.WriteLine($"IncomingReplaced={ReplacesIncomingMessageInstance.Replaced} HandlerReceivedReplacedInstance={MyHandler.ReceivedReplacedInstance} OutgoingReplaced={ReplacesOutgoingMessage.Replaced}");
     return 6;
+}
+
+if (!SampleCustomCheck.Invoked)
+{
+    Console.Error.WriteLine("Custom check was not invoked.");
+    return 7;
 }
 
 Console.WriteLine("TRIM-VALIDATION-SUCCESS");
@@ -335,4 +350,17 @@ public partial class TrimmedScenarioJsonContext : JsonSerializerContext
 [JsonSerializable(typeof(OrderSagaData))]
 public partial class SagaDataJsonContext : JsonSerializerContext
 {
+}
+
+public class SampleCheckDependency;
+
+public class SampleCustomCheck(SampleCheckDependency dependency) : CustomCheck("SampleCheck", "Sample")
+{
+    public static volatile bool Invoked;
+
+    public override Task<CheckResult> PerformCheck(CancellationToken cancellationToken = default)
+    {
+        Invoked = dependency is not null;
+        return Task.FromResult(CheckResult.Pass);
+    }
 }
