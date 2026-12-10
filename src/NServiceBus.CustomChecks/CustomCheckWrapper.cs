@@ -9,12 +9,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 
-sealed class CustomCheckWrapper<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T> : ICustomCheckWrapper
-    where T : ICustomCheck
+sealed class CustomCheckWrapper : ICustomCheckWrapper
 {
-    T? instance;
+    ICustomCheck? instance;
 
-    public Type CheckType => typeof(T);
+    public CustomCheckWrapper([DynamicallyAccessedMembers(DynamicMemberTypeAccess.CustomCheck)] Type checkType) => CheckType = checkType;
+
+    [DynamicallyAccessedMembers(DynamicMemberTypeAccess.CustomCheck)]
+    public Type CheckType { get; }
 
     public string Category
     {
@@ -44,7 +46,7 @@ sealed class CustomCheckWrapper<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     [MemberNotNull(nameof(instance))]
-    public void Initialize(IServiceProvider provider) => instance = ActivatorUtilities.CreateInstance<T>(provider);
+    public void Initialize(IServiceProvider provider) => instance = (ICustomCheck)ActivatorUtilities.CreateInstance(provider, CheckType);
 
     [DebuggerNonUserCode]
     public Task<CheckResult> PerformCheck(CancellationToken cancellationToken = default)
