@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using System.Reflection;
 
 sealed class CustomChecksRegistry
 {
@@ -17,13 +16,13 @@ sealed class CustomChecksRegistry
 
         foreach (var checkType in availableTypes.Where(IsCustomCheck))
         {
-            _ = AddCustomCheckMethodInfo.MakeGenericMethod(checkType).Invoke(this, []);
+            _ = customChecks.Add(new CustomCheckWrapper(checkType));
         }
     }
 
     static bool IsCustomCheck(Type t) => typeof(ICustomCheck).IsAssignableFrom(t) && !(t.IsAbstract || t.IsInterface);
 
-    public void AddCheck<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCustomCheck>() where TCustomCheck : class, ICustomCheck => customChecks.Add(new CustomCheckWrapper<TCustomCheck>());
+    public void AddCheck<[DynamicallyAccessedMembers(DynamicMemberTypeAccess.CustomCheck)] TCustomCheck>() where TCustomCheck : class, ICustomCheck => customChecks.Add(new CustomCheckWrapper(typeof(TCustomCheck)));
 
     public IReadOnlyCollection<Type> GetAllCheckTypes() => [.. customChecks.Select(w => w.CheckType)];
 
@@ -35,6 +34,4 @@ sealed class CustomChecksRegistry
         }
         return [.. customChecks];
     }
-
-    static readonly MethodInfo AddCustomCheckMethodInfo = typeof(CustomChecksRegistry).GetMethod(nameof(AddCheck))!;
 }

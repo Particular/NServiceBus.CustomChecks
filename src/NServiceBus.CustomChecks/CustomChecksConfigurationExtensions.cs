@@ -36,7 +36,7 @@ public static class CustomChecksConfigurationExtensions
         /// Manually registers a Custom Check
         /// </summary>
         /// <typeparam name="TCustomCheck">The Custom Check type to add.</typeparam>
-        public void AddCustomCheck<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCustomCheck>()
+        public void AddCustomCheck<[DynamicallyAccessedMembers(DynamicMemberTypeAccess.CustomCheck)] TCustomCheck>()
             where TCustomCheck : class, ICustomCheck
         {
             ArgumentNullException.ThrowIfNull(config);
