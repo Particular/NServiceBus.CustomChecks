@@ -7,4 +7,5 @@
   <Project Path="NServiceBus.CustomChecks.AcceptanceTests/NServiceBus.CustomChecks.AcceptanceTests.csproj" />
   <Project Path="NServiceBus.CustomChecks.Tests/NServiceBus.CustomChecks.Tests.csproj" />
   <Project Path="NServiceBus.CustomChecks/NServiceBus.CustomChecks.csproj" />
+  <Project Path="TrimmedEndpoint/TrimmedEndpoint.csproj" />
 </Solution>
