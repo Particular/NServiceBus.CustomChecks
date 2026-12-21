@@ -12,12 +12,14 @@ sealed class CustomChecksFeature : Feature
 {
     public CustomChecksFeature() => Defaults(s => s.SetDefault(new CustomChecksRegistry()));
 
-    [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "AddScannedTypes is only used when the available types are filled.")]
     protected override void Setup(FeatureConfigurationContext context)
     {
         var registry = context.Settings.Get<CustomChecksRegistry>();
 
-        registry.AddScannedTypes(context.Settings.GetAvailableTypes());
+        if (IsReflectionEnabled)
+        {
+            registry.AddScannedTypes(context.Settings.GetAvailableTypes());
+        }
 
         context.Settings.TryGet("NServiceBus.CustomChecks.Ttl", out TimeSpan? ttl);
 
@@ -39,4 +41,10 @@ sealed class CustomChecksFeature : Feature
                 ttl);
         });
     }
+
+    [FeatureSwitchDefinition("NServiceBus.IsReflectionEnabled")]
+    [FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+#pragma warning disable IL4000 // NServiceBus.targets turns the switch off for trimmed and Native AOT publishing.
+    static bool IsReflectionEnabled => !AppContext.TryGetSwitch("NServiceBus.IsReflectionEnabled", out var enabled) || enabled;
+#pragma warning restore IL4000
 }
