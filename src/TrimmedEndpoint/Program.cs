@@ -6,6 +6,7 @@ using NServiceBus.Features;
 using NServiceBus.Installation;
 using NServiceBus.MessageMutator;
 using NServiceBus.Pipeline;
+using ServiceControl.Plugin.CustomChecks.Messages;
 
 using NServiceBus.Configuration.AdvancedExtensibility;
 
@@ -50,8 +51,11 @@ configuration.RegisterMessageMutator(new ReplacesOutgoingMessage());
 configuration.AddSaga<OrderSaga>();
 // Manual registration is the trimming-safe path; the check is activated through DI with a registered dependency.
 configuration.RegisterComponents(services => services.AddSingleton<SampleCheckDependency>());
-configuration.ReportCustomChecksTo("Particular.ServiceControl");
+// The endpoint receives its own reports in place of ServiceControl to verify what the component sends.
+configuration.ReportCustomChecksTo("TrimmedEndpoint", TimeSpan.FromMinutes(1));
 configuration.AddCustomCheck<SampleCustomCheck>();
+configuration.AddCustomCheck<FailingPeriodicCustomCheck>();
+configuration.AddHandler<CustomCheckReportHandler>();
 
 var endpoint = await Endpoint.Start(configuration);
 IMessageSession session = endpoint;
@@ -70,6 +74,7 @@ await WaitFor(() => OrderSaga.Handled);
 
 // Custom check activation path.
 await WaitFor(() => SampleCustomCheck.Invoked);
+await WaitFor(() => CustomCheckReportHandler.PassReported && CustomCheckReportHandler.FailureReports >= 2);
 
 // Outgoing-only AddMessageType path: routing to a non-existent queue exercises metadata + serialization only.
 await session.Send<OutgoingCommand>("NonExistentQueue", new OutgoingCommand { SomeValue = "outgoing" });
@@ -147,6 +152,22 @@ if (!SampleCustomCheck.Invoked)
     Console.Error.WriteLine("Custom check was not invoked.");
     return 7;
 }
+
+if (!CustomCheckReportHandler.PassReported)
+{
+    Console.Error.WriteLine("The passing custom check result was not reported.");
+    return 8;
+}
+
+Console.WriteLine("CUSTOM-CHECK-REPORT-SUCCESS");
+
+if (CustomCheckReportHandler.FailureReports < 2)
+{
+    Console.Error.WriteLine($"FailureReports={CustomCheckReportHandler.FailureReports}");
+    return 9;
+}
+
+Console.WriteLine("PERIODIC-CUSTOM-CHECK-SUCCESS");
 
 Console.WriteLine("TRIM-VALIDATION-SUCCESS");
 return 0;
@@ -340,6 +361,7 @@ public sealed class TrimmedScenarioDiagnostics
 [JsonSerializable(typeof(StartOrderCommand))]
 [JsonSerializable(typeof(HandleOrderCommand))]
 [JsonSerializable(typeof(OrderTimeout))]
+[JsonSerializable(typeof(ReportCustomCheckResult))]
 public partial class TrimmedEndpointJsonContext : JsonSerializerContext
 {
 }
@@ -364,5 +386,55 @@ public class SampleCustomCheck(SampleCheckDependency dependency) : CustomCheck("
     {
         Invoked = dependency is not null;
         return Task.FromResult(CheckResult.Pass);
+    }
+}
+
+public class FailingPeriodicCustomCheck() : CustomCheck("FailingPeriodicCheck", "Sample", TimeSpan.FromMilliseconds(200))
+{
+    public const string FailureReason = "Sample failure";
+
+    public override Task<CheckResult> PerformCheck(CancellationToken cancellationToken = default) =>
+        Task.FromResult(CheckResult.Failed(FailureReason));
+}
+
+[Handler]
+public class CustomCheckReportHandler : IHandleMessages<ReportCustomCheckResult>
+{
+    public static volatile bool PassReported;
+    public static int FailureReports;
+
+    public Task Handle(ReportCustomCheckResult message, IMessageHandlerContext context)
+    {
+        if (message.EndpointName != "TrimmedEndpoint")
+        {
+            return Task.CompletedTask;
+        }
+
+        if (message.CustomCheckId == "SampleCheck" && !message.HasFailed)
+        {
+            PassReported = true;
+        }
+        else if (message.CustomCheckId == "FailingPeriodicCheck" && message.HasFailed && message.FailureReason == FailingPeriodicCustomCheck.FailureReason)
+        {
+            Interlocked.Increment(ref FailureReports);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+// Mirrors the message contract that ServiceControl receives; the enclosed message type header carries only the full name.
+namespace ServiceControl.Plugin.CustomChecks.Messages
+{
+    public class ReportCustomCheckResult : NServiceBus.IMessage
+    {
+        public Guid HostId { get; set; }
+        public string CustomCheckId { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+        public bool HasFailed { get; set; }
+        public string? FailureReason { get; set; }
+        public DateTime ReportedAt { get; set; }
+        public string EndpointName { get; set; } = string.Empty;
+        public string Host { get; set; } = string.Empty;
     }
 }
