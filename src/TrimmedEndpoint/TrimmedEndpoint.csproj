@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="NServiceBus.Core.Hosting.UseV2DeterministicGuid" Value="true" />
+    <!-- Remove with the Core alpha that contains Particular/NServiceBus#8115, whose NServiceBus.targets sets the switch. -->
+    <RuntimeHostConfigurationOption Include="NServiceBus.IsReflectionEnabled" Value="false" Trim="true" />
   </ItemGroup>
 
 </Project>
